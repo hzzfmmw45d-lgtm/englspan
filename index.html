@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Голос → Русский</title>
+<meta name="theme-color" content="#0E3B36">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#EAF2EC;          /* мягкая мята — читается на солнце */
+    --ink:#10201C;         /* глубокие чернила */
+    --panel:#0E3B36;       /* петроль — «переводческая будка» */
+    --panel-ink:#DFF3EA;
+    --live:#E4452F;        /* красный «эфир» */
+    --live-soft:#FBD9D2;
+    --accent:#1E7A5F;
+    --line:#C6D8CC;
+    --radius:22px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);color:var(--ink);
+    font-family:'Manrope',system-ui,sans-serif;
+    min-height:100dvh;display:flex;flex-direction:column;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    overscroll-behavior:none;
+  }
+  header{padding:18px 20px 6px;display:flex;align-items:baseline;justify-content:space-between}
+  header h1{font-family:'Unbounded',sans-serif;font-weight:700;font-size:17px;letter-spacing:.02em;margin:0}
+  header h1 .ru{color:var(--accent)}
+  #status{font-size:12px;font-weight:600;color:#5B6E64;text-align:right;max-width:55%}
+
+  /* Переключатель языка */
+  .langs{display:flex;gap:8px;padding:10px 20px 0}
+  .lang{
+    flex:1;border:1.5px solid var(--line);background:#fff;color:var(--ink);
+    border-radius:14px;padding:12px 0;font:800 15px 'Manrope';cursor:pointer;transition:.15s;
+  }
+  .lang small{display:block;font-weight:600;font-size:11px;color:#6B7E74;margin-top:2px}
+  .lang.on{background:var(--panel);color:var(--panel-ink);border-color:var(--panel)}
+  .lang.on small{color:#9CC4B4}
+  .lang:disabled{opacity:.45}
+
+  /* Лента переводов */
+  #feed{
+    flex:1;overflow-y:auto;padding:16px 20px 140px;display:flex;flex-direction:column;gap:10px;
+  }
+  #feed:empty::before{
+    content:"Нажмите кнопку внизу и говорите.\AПеревод прозвучит вслух и появится здесь.";
+    white-space:pre-line;color:#7C8F84;font-size:14px;line-height:1.6;text-align:center;margin:auto;
+  }
+  .pair{background:#fff;border:1.5px solid var(--line);border-radius:var(--radius);padding:14px 16px;animation:pop .25s ease}
+  @keyframes pop{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+  .pair .src{font-size:13px;font-weight:600;color:#6B7E74}
+  .pair .src::before{content:attr(data-flag) " "}
+  .pair .ru{font-size:21px;font-weight:800;margin-top:4px;line-height:1.3}
+  .pair.err .ru{color:var(--live);font-size:15px}
+
+  /* Кнопка эфира — фиксированная снизу */
+  .dock{
+    position:fixed;left:0;right:0;bottom:0;
+    padding:12px 20px calc(16px + env(safe-area-inset-bottom));
+    background:linear-gradient(to top,var(--bg) 65%,transparent);
+    display:flex;justify-content:center;
+  }
+  #talk{
+    width:100%;max-width:420px;border:none;border-radius:28px;padding:20px;
+    background:var(--panel);color:var(--panel-ink);cursor:pointer;
+    font:700 17px 'Unbounded',sans-serif;letter-spacing:.02em;
+    display:flex;align-items:center;justify-content:center;gap:12px;
+    box-shadow:0 6px 24px rgba(14,59,54,.28);transition:.2s;
+  }
+  #talk .dot{width:14px;height:14px;border-radius:50%;background:#7FB8A3;flex:none;transition:.2s}
+  #talk.live{background:var(--live);color:#fff;box-shadow:0 6px 28px rgba(228,69,47,.4)}
+  #talk.live .dot{background:#fff;animation:pulse 1.4s ease-out infinite}
+  @keyframes pulse{
+    0%{box-shadow:0 0 0 0 rgba(255,255,255,.7)}
+    100%{box-shadow:0 0 0 16px rgba(255,255,255,0)}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .pair{animation:none} #talk.live .dot{animation:none}
+  }
+  #unsupported{display:none;margin:auto;padding:24px;text-align:center;color:var(--live);font-weight:600;line-height:1.6}
+  #banner{
+    display:none;margin:12px 20px 0;padding:12px 14px;border-radius:14px;
+    background:var(--live-soft);color:#8C2415;font-size:13.5px;font-weight:600;line-height:1.5;
+  }
+  #banner.show{display:block}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>ГОЛОС <span class="ru">→ РУ</span></h1>
+  <div id="status">выключено</div>
+</header>
+
+<div class="langs">
+  <button class="lang on" id="btn-en" data-code="en" data-rec="en-US" data-flag="🇬🇧">English <small>с английского</small></button>
+  <button class="lang" id="btn-es" data-code="es" data-rec="es-ES" data-flag="🇪🇸">Español <small>с испанского</small></button>
+</div>
+
+<div id="banner"></div>
+<main id="feed"></main>
+<p id="unsupported">Этот браузер не поддерживает распознавание речи.<br>Откройте страницу в Safari на iPhone.</p>
+
+<div class="dock">
+  <button id="talk"><span class="dot"></span><span id="talk-label">Включить перевод</span></button>
+</div>
+
+<script>
+(function(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const talk = document.getElementById('talk');
+  const talkLabel = document.getElementById('talk-label');
+  const statusEl = document.getElementById('status');
+  const feed = document.getElementById('feed');
+  const langBtns = [...document.querySelectorAll('.lang')];
+
+  const banner = document.getElementById('banner');
+  function showErr(msg){ banner.textContent = msg; banner.classList.add('show'); }
+  function hideErr(){ banner.classList.remove('show'); }
+
+  // Любая непредвиденная ошибка в коде — на экран, а не в тишину
+  window.addEventListener('error', e=>showErr('Ошибка: ' + (e.message||'неизвестная')));
+
+  // Микрофон в браузере работает только на https-странице
+  const secure = window.isSecureContext;
+  if(!secure){
+    showErr('Страница открыта не по HTTPS, поэтому доступ к микрофону закрыт. Разместите файл на GitHub Pages и откройте по ссылке https://… в Safari.');
+  }
+
+  if(!SR || !('speechSynthesis' in window)){
+    document.getElementById('unsupported').style.display='block';
+    showErr('Этот браузер не поддерживает распознавание речи. На iPhone откройте ссылку именно в Safari (не в браузере внутри другого приложения).');
+    talk.disabled = true;
+    return;
+  }
+
+  let active = false;        // кнопка включена
+  let speaking = false;      // сейчас озвучиваем перевод
+  let rec = null;
+  let restartTimer = null;
+  let wakeLock = null;
+  let lang = {code:'en', rec:'en-US', flag:'🇬🇧'};
+  let ruVoice = null;
+
+  // ---------- Русский голос ----------
+  function pickVoice(){
+    const vs = speechSynthesis.getVoices();
+    ruVoice = vs.find(v=>/^ru([-_]|$)/i.test(v.lang) && /milena|katya|premium|enhanced/i.test(v.name))
+           || vs.find(v=>/^ru([-_]|$)/i.test(v.lang)) || null;
+  }
+  pickVoice();
+  speechSynthesis.onvoiceschanged = pickVoice;
+
+  function speakRu(text){
+    return new Promise(res=>{
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang='ru-RU'; if(ruVoice) u.voice=ruVoice;
+      u.rate=1; u.onend=res; u.onerror=res;
+      speechSynthesis.speak(u);
+    });
+  }
+
+  // ---------- Перевод (без ключей) ----------
+  async function translate(text){
+    // 1) публичный эндпоинт Google (без ключа)
+    try{
+      const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl='
+        + lang.code + '&tl=ru&dt=t&q=' + encodeURIComponent(text));
+      if(r.ok){
+        const d = await r.json();
+        const out = (d[0]||[]).map(x=>x[0]).join('').trim();
+        if(out) return out;
+      }
+    }catch(e){}
+    // 2) запасной вариант — MyMemory (тоже без ключа)
+    try{
+      const r = await fetch('https://api.mymemory.translated.net/get?q='
+        + encodeURIComponent(text) + '&langpair=' + lang.code + '|ru');
+      if(r.ok){
+        const d = await r.json();
+        const out = d?.responseData?.translatedText?.trim();
+        if(out && !/QUERY LENGTH|INVALID/i.test(out)) return out;
+      }
+    }catch(e){}
+    return null;
+  }
+
+  // ---------- Лента ----------
+  function addPair(src, ru, isErr){
+    const el = document.createElement('div');
+    el.className = 'pair' + (isErr?' err':'');
+    const s = document.createElement('div');
+    s.className='src'; s.dataset.flag = lang.flag; s.textContent = src;
+    const r = document.createElement('div');
+    r.className='ru'; r.textContent = ru;
+    el.append(s,r); feed.append(el);
+    feed.scrollTop = feed.scrollHeight;
+    while(feed.children.length > 60) feed.firstChild.remove();
+  }
+
+  // ---------- Обработка фразы ----------
+  async function handlePhrase(text){
+    text = text.trim();
+    if(!text) return;
+    setStatus('перевожу…');
+    const ru = await translate(text);
+    if(!active) return;
+    if(ru){
+      addPair(text, ru);
+      speaking = true;
+      stopRec();                 // пауза, чтобы не распознать собственный голос
+      setStatus('говорю перевод');
+      await speakRu(ru);
+      speaking = false;
+      if(active){ startRec(); }
+    }else{
+      addPair(text, 'Нет соединения — перевод не получен. Проверьте интернет.', true);
+      setStatus('слушаю…');
+    }
+  }
+
+  // ---------- Распознавание с автоперезапуском ----------
+  function buildRec(){
+    const r = new SR();
+    r.lang = lang.rec;
+    r.continuous = true;
+    r.interimResults = false;
+    r.onresult = (e)=>{
+      for(let i=e.resultIndex;i<e.results.length;i++){
+        if(e.results[i].isFinal) handlePhrase(e.results[i][0].transcript);
+      }
+    };
+    r.onend = ()=>{ scheduleRestart(); };
+    r.onerror = (e)=>{
+      if(e.error==='not-allowed' || e.error==='service-not-allowed'){
+        showErr('Система не разрешила распознавание речи. iPhone: Настройки → Safari → Микрофон → Разрешить. Также проверьте: Настройки → Универсальный доступ или Siri — распознавание речи не должно быть отключено.');
+        toggle(false);
+      } // no-speech / aborted / network → просто перезапустимся через onend
+    };
+    return r;
+  }
+
+  function startRec(){
+    if(!active || speaking) return;
+    try{ rec = buildRec(); rec.start(); setStatus('слушаю… ('+(lang.code==='en'?'английский':'испанский')+')'); }
+    catch(e){ scheduleRestart(); }
+  }
+  function stopRec(){
+    clearTimeout(restartTimer);
+    if(rec){ rec.onend=null; rec.onerror=null; try{rec.abort();}catch(e){} rec=null; }
+  }
+  function scheduleRestart(){
+    // сердце «вечного» режима: пока кнопка включена, слушание всегда возобновляется,
+    // даже если между словами проходит минута и Safari сам останавливает распознавание
+    if(!active || speaking) return;
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(startRec, 250);
+  }
+
+  // ---------- Не давать экрану гаснуть ----------
+  async function keepAwake(on){
+    try{
+      if(on && 'wakeLock' in navigator){ wakeLock = await navigator.wakeLock.request('screen'); }
+      else if(wakeLock){ await wakeLock.release(); wakeLock=null; }
+    }catch(e){}
+  }
+  document.addEventListener('visibilitychange', ()=>{
+    if(document.visibilityState==='visible' && active){ keepAwake(true); scheduleRestart(); }
+  });
+
+  // ---------- Кнопка эфира ----------
+  function setStatus(t){ statusEl.textContent = t; }
+
+  function applyState(on){
+    active = on;
+    talk.classList.toggle('live', on);
+    talkLabel.textContent = on ? 'Выключить перевод' : 'Включить перевод';
+    langBtns.forEach(b=>b.disabled = on);
+  }
+
+  async function askMic(){
+    // Явно запрашиваем микрофон — так iOS показывает диалог разрешения,
+    // а мы получаем понятную ошибку вместо тишины
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return true;
+    try{
+      const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+      stream.getTracks().forEach(t=>t.stop());
+      return true;
+    }catch(e){
+      if(e && (e.name==='NotAllowedError' || e.name==='SecurityError')){
+        showErr('Доступ к микрофону запрещён. iPhone: Настройки → Safari (или значок «АА» в адресной строке → Настройки сайта) → Микрофон → Разрешить, затем обновите страницу.');
+      }else if(e && e.name==='NotFoundError'){
+        showErr('Микрофон не найден на этом устройстве.');
+      }else{
+        showErr('Не удалось получить доступ к микрофону: ' + (e && e.name ? e.name : 'неизвестная ошибка'));
+      }
+      return false;
+    }
+  }
+
+  let busy = false; // защита от двойных нажатий, пока идёт запрос разрешения
+  async function toggle(on){
+    if(busy) return;
+    if(!on){
+      applyState(false);
+      stopRec();
+      speechSynthesis.cancel();
+      speaking = false;
+      keepAwake(false);
+      setStatus('выключено');
+      return;
+    }
+    busy = true;
+    hideErr();
+    setStatus('запрашиваю микрофон…');
+    try{
+      if(!window.isSecureContext){
+        showErr('Микрофон недоступен: страница должна быть открыта по HTTPS (например, через GitHub Pages), а не как локальный файл.');
+        setStatus('выключено');
+        return;
+      }
+      const ok = await askMic();
+      if(!ok){ setStatus('выключено'); return; }
+      try{ speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); }catch(e){} // разблокировать звук на iOS
+      applyState(true);
+      keepAwake(true);
+      startRec();
+    }finally{
+      busy = false;
+    }
+  }
+  talk.addEventListener('click', ()=>{ toggle(!active); });
+
+  // ---------- Выбор языка ----------
+  langBtns.forEach(b=>b.addEventListener('click', ()=>{
+    if(active) return;
+    langBtns.forEach(x=>x.classList.remove('on'));
+    b.classList.add('on');
+    lang = {code:b.dataset.code, rec:b.dataset.rec, flag:b.dataset.flag};
+  }));
+})();
+</script>
+</body>
+</html>
